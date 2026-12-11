@@ -8,8 +8,9 @@ declare(strict_types=1);
 final class HubSpot
 {
     private const BASE = 'https://api.hubapi.com';
-    /** Type d'association HubSpot « note → contact ». */
+    /** Types d'association HubSpot « note → contact » et « note → deal ». */
     private const NOTE_TO_CONTACT = 202;
+    private const NOTE_TO_DEAL = 214;
 
     public static function enabled(): bool
     {
@@ -19,7 +20,9 @@ final class HubSpot
     /** @return array{0:int,1:array} statut HTTP et corps décodé */
     public static function request(string $method, string $path, ?array $body = null): array
     {
-        $ch = curl_init(self::BASE . $path);
+        // Tests locaux uniquement : en développement, l'API HubSpot peut pointer vers un faux serveur.
+        $base = Config::isDev() ? (string) Config::get('hubspot.base_url', self::BASE) : self::BASE;
+        $ch = curl_init($base . $path);
         $headers = [
             'Authorization: Bearer ' . Config::get('hubspot.access_token'),
             'Accept: application/json',
@@ -61,7 +64,36 @@ final class HubSpot
     }
 
     /**
-     * Écrit la réponse dans la fiche contact et ajoute une note sur sa timeline.
+     * Renvoie le deal (propriétés + IDs des contacts et entreprises associés) ou null s'il n'existe pas.
+     * @return array{properties:array,contacts:string[],companies:string[]}|null
+     */
+    public static function getDeal(string $dealId): ?array
+    {
+        [$status, $data] = self::request('GET', '/crm/v3/objects/deals/' . rawurlencode($dealId)
+            . '?properties=dealname,hubspot_owner_id&associations=contacts,companies');
+        if ($status === 404) {
+            return null;
+        }
+        if ($status >= 300) {
+            throw new RuntimeException('Lecture du deal HubSpot impossible (HTTP ' . $status . ') : ' . ($data['message'] ?? ''));
+        }
+        $ids = fn(string $type) => array_values(array_unique(array_map(
+            fn($a) => (string)($a['toObjectId'] ?? $a['id'] ?? ''),
+            $data['associations'][$type]['results'] ?? []
+        )));
+        return ['properties' => $data['properties'] ?? [], 'contacts' => $ids('contacts'), 'companies' => $ids('companies')];
+    }
+
+    /** Nom d'une entreprise HubSpot (null si introuvable). */
+    private static function companyName(string $companyId): ?string
+    {
+        [$status, $data] = self::request('GET', '/crm/v3/objects/companies/' . rawurlencode($companyId) . '?properties=name');
+        return $status < 300 ? ($data['properties']['name'] ?? null) : null;
+    }
+
+    /**
+     * Écrit la réponse dans le deal (propriétés csat_*) et ajoute une note sur sa timeline
+     * (et sur celle du contact s'il est dans le lien).
      * Met à jour le statut de synchronisation de la réponse. Ne lève pas d'exception.
      */
     public static function syncResponse(int $responseId): bool
@@ -75,12 +107,23 @@ final class HubSpot
             return false;
         }
         try {
-            $contact = self::getContact($r['hubspot_contact_id']);
-            if ($contact === null) {
-                throw new RuntimeException('Contact HubSpot ' . $r['hubspot_contact_id'] . ' introuvable.');
+            if ((string)$r['hubspot_deal_id'] === '') {
+                throw new RuntimeException('Réponse reçue avant le passage aux deals : aucun deal HubSpot à mettre à jour.');
+            }
+            $deal = self::getDeal($r['hubspot_deal_id']);
+            if ($deal === null) {
+                throw new RuntimeException('Deal HubSpot ' . $r['hubspot_deal_id'] . ' introuvable.');
+            }
+            $contact = [];
+            if ((string)$r['hubspot_contact_id'] !== '') {
+                $contact = self::getContact($r['hubspot_contact_id']) ?? [];
+            }
+            $company = $contact['company'] ?? null;
+            if (!$company && $deal['companies']) {
+                $company = self::companyName($deal['companies'][0]);
             }
             $props = self::buildProperties($r);
-            $path = '/crm/v3/objects/contacts/' . rawurlencode($r['hubspot_contact_id']);
+            $path = '/crm/v3/objects/deals/' . rawurlencode($r['hubspot_deal_id']);
             [$status, $data] = self::request('PATCH', $path, ['properties' => $props]);
             // Une propriété absente ou mal typée dans HubSpot ne doit pas bloquer tout l'envoi :
             // on réessaie une fois sans les propriétés refusées, et on le note.
@@ -96,6 +139,8 @@ final class HubSpot
                 throw new RuntimeException('Écriture HubSpot refusée (HTTP ' . $status . ') : ' . ($data['message'] ?? ''));
             }
             $noteId = $r['hubspot_note_id'];
+            $r['contact_firstname'] = $contact['firstname'] ?? $r['contact_firstname'];
+            $r['contact_lastname'] = $contact['lastname'] ?? $r['contact_lastname'];
             if (Config::get('hubspot.create_note', true) && !$noteId) {
                 $noteId = self::createNote($r);
             }
@@ -104,11 +149,13 @@ final class HubSpot
                 'hubspot_sync_error'  => $skipped ? 'Propriétés refusées par HubSpot (ignorées) : ' . implode(', ', $skipped) : null,
                 'hubspot_synced_at'   => Db::now(),
                 'hubspot_note_id'     => $noteId,
+                'deal_name'           => self::cut($deal['properties']['dealname'] ?? null, 190),
                 'contact_email'       => self::cut($contact['email'] ?? null, 190),
                 'contact_firstname'   => self::cut($contact['firstname'] ?? null, 120),
                 'contact_lastname'    => self::cut($contact['lastname'] ?? null, 120),
-                'company_name'        => self::cut($contact['company'] ?? null, 190),
-                'owner_id'            => self::cut($contact['hubspot_owner_id'] ?? null, 32),
+                'company_name'        => self::cut($company, 190),
+                // Propriétaire du deal (commercial / chef de projet).
+                'owner_id'            => self::cut($deal['properties']['hubspot_owner_id'] ?? null, 32),
             ], 'id = :id', [':id' => $responseId]);
             return true;
         } catch (Throwable $e) {
@@ -127,9 +174,9 @@ final class HubSpot
     }
 
     /**
-     * Propriétés contact écrites à chaque réponse (valeurs de la dernière réponse du contact ;
-     * l'historique complet est dans les notes). Remplaçables par hubspot.properties dans config.php.
-     * Aucune coordonnée saisie (nom, prénom, email) : le contact est identifié par l'ID du lien.
+     * Propriétés du DEAL écrites à chaque réponse : valeurs de la dernière réponse reçue pour ce deal,
+     * plus le nombre de réponses et la moyenne des notes du deal. Chaque réponse a aussi sa note sur la
+     * timeline du deal. Remplaçables par hubspot.properties dans config.php.
      */
     public const DEFAULT_PROPERTIES = [
         'score'         => 'csat_score',
@@ -145,6 +192,8 @@ final class HubSpot
         'submitted_at'  => 'csat_submitted_at',
         'campaign'      => 'csat_campaign',
         'response_id'   => 'csat_response_id',
+        'responses_count' => 'csat_responses_count',
+        'score_average'   => 'csat_score_average',
     ];
 
     private static function propertyMap(): array
@@ -174,6 +223,12 @@ final class HubSpot
             'campaign'     => $r['campaign_code'],
             'response_id'  => $r['public_id'],
         ];
+        // Synthèse de toutes les réponses du deal (plusieurs contacts, plusieurs campagnes).
+        if ((string)($r['hubspot_deal_id'] ?? '') !== '') {
+            $agg = Db::one('SELECT COUNT(*) AS n, AVG(score) AS avg FROM csat_responses WHERE hubspot_deal_id = ?', [$r['hubspot_deal_id']]);
+            $values['responses_count'] = (string)(int)$agg['n'];
+            $values['score_average'] = $agg['avg'] !== null ? (string)round((float)$agg['avg'], 2) : '';
+        }
         $props = [];
         foreach ($values as $logical => $value) {
             if (!empty($map[$logical])) {
@@ -189,6 +244,10 @@ final class HubSpot
         $html = '<p><strong>CSAT ' . htmlspecialchars($r['campaign_code']) . ' — note globale ' . (int)$r['score'] . '/5 ('
             . ($labels[$r['segment']] ?? $r['segment']) . ')</strong></p>';
         $html .= '<p>Projet : ' . htmlspecialchars((string)($r['project'] ?: '—')) . '</p>';
+        $who = trim(($r['contact_firstname'] ?? '') . ' ' . ($r['contact_lastname'] ?? ''));
+        if ((string)$r['hubspot_contact_id'] !== '') {
+            $html .= '<p>Répondant : ' . htmlspecialchars($who !== '' ? $who : 'contact ' . $r['hubspot_contact_id']) . '</p>';
+        }
         $criteria = '';
         foreach (Survey::criteria($r) as $key => $v) {
             $criteria .= '<li>' . htmlspecialchars(Admin::CRITERIA_LABELS[$key]) . ' : ' . ($v === null ? 'Non applicable' : $v . '/5') . '</li>';
@@ -200,15 +259,23 @@ final class HubSpot
         if ($r['testimonial_choice']) {
             $html .= '<p>Témoignage : ' . htmlspecialchars(Survey::testimonialLabel($r['testimonial_choice'])) . '</p>';
         }
+        // Note sur la timeline du deal, et du contact s'il est dans le lien.
+        $assoc = [[
+            'to'    => ['id' => $r['hubspot_deal_id']],
+            'types' => [['associationCategory' => 'HUBSPOT_DEFINED', 'associationTypeId' => self::NOTE_TO_DEAL]],
+        ]];
+        if ((string)$r['hubspot_contact_id'] !== '') {
+            $assoc[] = [
+                'to'    => ['id' => $r['hubspot_contact_id']],
+                'types' => [['associationCategory' => 'HUBSPOT_DEFINED', 'associationTypeId' => self::NOTE_TO_CONTACT]],
+            ];
+        }
         [$status, $data] = self::request('POST', '/crm/v3/objects/notes', [
             'properties' => [
                 'hs_timestamp' => gmdate('Y-m-d\TH:i:s\Z', strtotime($r['created_at'] . ' UTC')),
                 'hs_note_body' => $html,
             ],
-            'associations' => [[
-                'to'    => ['id' => $r['hubspot_contact_id']],
-                'types' => [['associationCategory' => 'HUBSPOT_DEFINED', 'associationTypeId' => self::NOTE_TO_CONTACT]],
-            ]],
+            'associations' => $assoc,
         ]);
         if ($status >= 300) {
             throw new RuntimeException('Création de la note HubSpot refusée (HTTP ' . $status . ') : ' . ($data['message'] ?? ''));
@@ -216,12 +283,12 @@ final class HubSpot
         return isset($data['id']) ? (string)$data['id'] : null;
     }
 
-    /** Crée le groupe et les propriétés contact s'ils n'existent pas. Retourne un journal lisible. */
+    /** Crée le groupe et les propriétés du DEAL s'ils n'existent pas. Retourne un journal lisible. */
     public static function setupProperties(): array
     {
         $log = [];
         $group = Config::get('hubspot.property_group', 'csat_eminence');
-        [$s] = self::request('POST', '/crm/v3/properties/contacts/groups', ['name' => $group, 'label' => Config::get('hubspot.property_group_label', 'CSAT Eminence')]);
+        [$s] = self::request('POST', '/crm/v3/properties/deals/groups', ['name' => $group, 'label' => Config::get('hubspot.property_group_label', 'CSAT Eminence')]);
         $log[] = "Groupe $group : " . ($s < 300 ? 'créé' : ($s === 409 ? 'existe déjà' : "erreur HTTP $s"));
 
         $opt = fn(array $pairs) => array_map(fn($v, $l) => ['value' => $v, 'label' => $l], array_keys($pairs), array_values($pairs));
@@ -245,6 +312,8 @@ final class HubSpot
             'submitted_at' => ['label' => 'CSAT — Date de réponse', 'type' => 'datetime', 'fieldType' => 'date'],
             'campaign'     => ['label' => 'CSAT — Campagne', 'type' => 'string', 'fieldType' => 'text'],
             'response_id'  => ['label' => 'CSAT — ID réponse', 'type' => 'string', 'fieldType' => 'text'],
+            'responses_count' => ['label' => 'CSAT — Nombre de réponses', 'type' => 'number', 'fieldType' => 'number'],
+            'score_average'   => ['label' => 'CSAT — Note moyenne du deal (1-5)', 'type' => 'number', 'fieldType' => 'number'],
         ];
         $wanted = self::propertyMap();
         if (Config::get('hubspot.signature_property')) {
@@ -256,7 +325,7 @@ final class HubSpot
                 continue;
             }
             $payload = ['name' => $name, 'groupName' => $group] + $defs[$logical];
-            [$s, $d] = self::request('POST', '/crm/v3/properties/contacts', $payload);
+            [$s, $d] = self::request('POST', '/crm/v3/properties/deals', $payload);
             $log[] = "Propriété $name : " . ($s < 300 ? 'créée' : ($s === 409 ? 'existe déjà' : "erreur HTTP $s " . ($d['message'] ?? '')));
         }
         return $log;

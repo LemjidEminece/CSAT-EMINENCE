@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, downloadCsv, qs } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { useCampaigns } from '../useCampaigns.js'
-import { SEGMENTS, SYNC, TESTIMONIAL, CRITERIA, fmtCriterion, contactName, fmtDateTime, fmtNum } from '../format.js'
+import { SEGMENTS, SYNC, TESTIMONIAL, CRITERIA, fmtCriterion, contactName, dealName, fmtDateTime, fmtNum } from '../format.js'
 
 const EMPTY = { campaign: '', segment: '', scoreMin: '', scoreMax: '', language: '', sync: '', testimonial: '', from: '', to: '', q: '' }
 
@@ -55,8 +55,8 @@ function Detail({ id, onClose, onChanged }) {
       <aside className="drawer" role="dialog" aria-modal="true" aria-label="Détail de la réponse">
         <div className="drawer-head">
           <div>
-            <h2>{r ? contactName(r) : 'Réponse'}</h2>
-            {r?.company && <p className="muted">{r.company}</p>}
+            <h2>{r ? dealName(r) : 'Réponse'}</h2>
+            {r && (r.company || contactName(r)) && <p className="muted">{[contactName(r), r.company].filter(Boolean).join(' · ')}</p>}
           </div>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button>
         </div>
@@ -89,9 +89,15 @@ function Detail({ id, onClose, onChanged }) {
               {r.testimonialChoice && (<><dt>Témoignage</dt><dd>{r.testimonialChoice === 'accepted' ? <b>{TESTIMONIAL.accepted}</b> : TESTIMONIAL[r.testimonialChoice]}</dd></>)}
               <dt>Date</dt><dd>{fmtDateTime(r.createdAt)}</dd>
               <dt>Campagne</dt><dd>{r.campaignName} ({r.campaignCode})</dd>
-              <dt>ID contact HubSpot</dt>
-              <dd>{r.hubspotUrl ? <a href={r.hubspotUrl} target="_blank" rel="noreferrer">{r.contactId} — ouvrir la fiche</a> : r.contactId}</dd>
-              <dt>Email (fiche HubSpot)</dt><dd>{r.contactEmail || '—'}</dd>
+              <dt>Deal HubSpot</dt>
+              <dd>{r.dealId ? (r.hubspotUrl ? <a href={r.hubspotUrl} target="_blank" rel="noreferrer">{r.dealId} — ouvrir le deal</a> : r.dealId) : '—'}</dd>
+              {r.contactId && (
+                <>
+                  <dt>Contact HubSpot</dt>
+                  <dd>{r.contactUrl ? <a href={r.contactUrl} target="_blank" rel="noreferrer">{r.contactId} — ouvrir la fiche</a> : r.contactId}</dd>
+                  <dt>Email (fiche HubSpot)</dt><dd>{r.contactEmail || '—'}</dd>
+                </>
+              )}
               <dt>Version du questionnaire</dt><dd>{r.surveyVersion}</dd>
               <dt>ID réponse</dt><dd className="small">{r.publicId}</dd>
               {r.syncedAt && (<><dt>Synchronisée le</dt><dd>{fmtDateTime(r.syncedAt)}</dd></>)}
@@ -181,7 +187,7 @@ export default function Responses() {
       <div className="page-head">
         <div>
           <h1>Réponses</h1>
-          <p>Chaque ligne correspond au lien personnel d’un contact HubSpot. Cliquez sur une ligne pour lire les réponses.</p>
+          <p>Chaque ligne est une réponse rattachée à un deal HubSpot (et au contact, si le lien le précise). Cliquez sur une ligne pour lire les réponses.</p>
         </div>
         <div className="toolbar">
           <button type="button" className="btn" onClick={exportCsv} disabled={exporting}>
@@ -248,7 +254,7 @@ export default function Responses() {
             <table>
               <thead>
                 <tr>
-                  <th>Date</th><th>Contact</th><th>Projet</th><th>Note</th><th>Segment</th><th>Commentaire</th><th>Langue</th><th>HubSpot</th>
+                  <th>Date</th><th>Deal</th><th>Projet</th><th>Note</th><th>Segment</th><th>Commentaire</th><th>Langue</th><th>HubSpot</th>
                 </tr>
               </thead>
               <tbody>
@@ -259,8 +265,8 @@ export default function Responses() {
                   <tr key={r.id} className="clickable" onClick={() => open(r.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && open(r.id)}>
                     <td className="num small">{fmtDateTime(r.createdAt)}</td>
                     <td>
-                      <div>{contactName(r)}</div>
-                      <div className="muted small">{r.company || 'ID ' + r.contactId}</div>
+                      <div>{dealName(r)}</div>
+                      <div className="muted small">{[contactName(r), r.company].filter(Boolean).join(' · ') || 'ID ' + (r.dealId || '—')}</div>
                     </td>
                     <td>{r.project || '—'}</td>
                     <td><span className={'score-badge ' + r.segment}>{r.score}</span></td>

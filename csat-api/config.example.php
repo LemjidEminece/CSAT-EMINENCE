@@ -41,8 +41,9 @@ return [
         'public_url'               => 'https://eminence-group.ch/csat-eminence/',
         // true : le lien doit contenir &sig=… (voir tools/sign_link.php et README « Sécuriser les liens »).
         'require_signature'        => false,
-        // true : l'ID reçu doit correspondre à un contact HubSpot existant (si HubSpot est activé).
-        'verify_contact_in_hubspot'=> true,
+        // true : l'ID reçu doit correspondre à un deal HubSpot existant, et le contact éventuel (&contact=…)
+        // doit être associé à ce deal (si HubSpot est activé).
+        'verify_deal_in_hubspot'   => true,
         // Autorise ?preview=1 : le questionnaire s'affiche sans ID et n'enregistre rien.
         'allow_preview'            => true,
         'max_answer_length'        => 5000,
@@ -58,21 +59,22 @@ return [
 
     'hubspot' => [
         'enabled'      => false,
-        // Jeton d'une « Private App » HubSpot. Scopes : crm.objects.contacts.read,
-        // crm.objects.contacts.write, crm.schemas.contacts.read, crm.schemas.contacts.write.
+        // Jeton d'une « Private App » HubSpot. Scopes : crm.objects.deals.read, crm.objects.deals.write,
+        // crm.schemas.deals.read, crm.schemas.deals.write, crm.objects.contacts.read (nom du répondant),
+        // crm.objects.companies.read (nom de l'entreprise du deal).
         'access_token' => '',
         // ID du portail HubSpot : sert à construire le lien vers la fiche dans le back-office.
         'portal_id'    => '',
         // Région du portail pour le lien vers la fiche : 'app' (US) ou 'app-eu1' (UE).
         'app_host'     => 'app-eu1.hubspot.com',
-        // Ajoute une note sur la timeline du contact avec la note et les réponses.
+        // Ajoute une note sur la timeline du deal (et du contact du lien) avec la note et les réponses.
         'create_note'  => true,
         'timeout'      => 8,
         // Groupe de propriétés créé par tools/hubspot_setup.php.
         'property_group'       => 'csat_eminence',
         'property_group_label' => 'CSAT Eminence',
-        // Noms internes des propriétés contact écrites à chaque réponse. Mettre null pour ne pas écrire un champ.
-        // Aucune coordonnée saisie (nom, prénom, email) : le contact est identifié par l'ID du lien HubSpot.
+        // Noms internes des propriétés du DEAL écrites à chaque réponse (dernière réponse reçue pour le deal).
+        // Mettre null pour ne pas écrire un champ. Créées par tools/hubspot_setup.php.
         'properties' => [
             'score'         => 'csat_score',                // note globale 1 à 5
             'segment'       => 'csat_segment',              // dissatisfied | neutral | satisfied
@@ -87,9 +89,11 @@ return [
             'submitted_at'  => 'csat_submitted_at',
             'campaign'      => 'csat_campaign',
             'response_id'   => 'csat_response_id',
+            'responses_count' => 'csat_responses_count',    // nombre de réponses reçues pour le deal
+            'score_average'   => 'csat_score_average',      // moyenne des notes globales du deal
         ],
-        // Propriété contact qui reçoit la signature du lien (si survey.require_signature = true).
-        // Remplie par : php tools/hubspot_sign_contacts.php
+        // Propriété du deal qui reçoit la signature du lien (si survey.require_signature = true).
+        // Remplie par : php tools/hubspot_sign_deals.php
         'signature_property' => 'csat_link_signature',
     ],
 

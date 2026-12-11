@@ -12,20 +12,21 @@ PHP 8.1+, sans Composer. MySQL en production (la base du NPS convient : tables p
 | `src/Settings.php` | Contenu par défaut (maquette CSAT) et validation des paramètres |
 | `src/Survey.php` | Questionnaire public : config, état du lien, enregistrement |
 | `src/Admin.php` | Statistiques, liste, export CSV, campagnes |
-| `src/HubSpot.php` | Propriétés `csat_*` et note sur la timeline du contact |
-| `sql/` | Schémas MySQL et SQLite, migration v2 pour une base existante |
+| `src/HubSpot.php` | Propriétés `csat_*` du deal et note sur la timeline du deal (et du contact du lien) |
+| `sql/` | Schémas MySQL et SQLite ; migrations v2 (questionnaire) et v3 (réponses par deal) pour une base existante |
 | `tools/install.php` | Tables, contenu par défaut, campagne `CSAT-2026` et premier administrateur |
-| `tools/hubspot_setup.php` | Crée le groupe « CSAT Eminence » et les propriétés contact |
+| `tools/hubspot_setup.php` | Crée le groupe « CSAT Eminence » et les propriétés du deal |
 | `tools/hubspot_resend.php` | Renvoie vers HubSpot les réponses en échec (`--dry-run`, `--include-disabled`) |
-| `tools/reset_password.php`, `tools/sign_link.php`, `tools/hubspot_sign_contacts.php`, `tools/migrate.php` | Comme pour le NPS |
+| `tools/reset_password.php`, `tools/sign_link.php`, `tools/hubspot_sign_deals.php`, `tools/migrate.php` | Comme pour le NPS, la signature portant sur l'ID du deal |
 
 ## Routes publiques
 
 - `GET  /api/survey/config` : textes, libellés des critères et case témoignage. Aucune donnée client.
-- `GET  /api/survey/status?id=…&ref=…[&c=…][&sig=…]` : `open`, `answered`, `closed` ou `invalid`.
+- `GET  /api/survey/status?id=DEAL[&contact=…][&ref=…][&c=…][&sig=…]` : `open`, `answered`, `closed` ou `invalid`.
 - `POST /api/survey/responses` :
-  - corps : `contactId`, `ref`, `campaign`, `language`, `score` (1 à 5), `project` (obligatoire), `criteria` (`{understanding, deliverables, communication, deadlines}` : 1 à 5 ou `"na"`), `comment` (obligatoire), `testimonialChecked` ;
-  - une réponse par contact, campagne et `ref` : un doublon renvoie 409.
+  - corps : `dealId`, `contactId` (facultatif), `ref`, `campaign`, `language`, `score` (1 à 5), `project` (obligatoire), `criteria` (`{understanding, deliverables, communication, deadlines}` : 1 à 5 ou `"na"`), `comment` (obligatoire), `testimonialChecked` ;
+  - une réponse par deal (et par contact s'il est fourni), campagne et `ref` : un doublon renvoie 409 ;
+  - si HubSpot est activé, le deal doit exister et le contact doit lui être associé, sinon 403 `invalid_link`.
 
 ## Back-office et Sales
 

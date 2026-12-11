@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, qs } from '../api.js'
 import { useCampaigns } from '../useCampaigns.js'
-import { SEGMENTS, SYNC, TESTIMONIAL, CRITERIA, contactName, fmtDateTime, fmtNum, segOfScore } from '../format.js'
+import { SEGMENTS, SYNC, TESTIMONIAL, CRITERIA, dealName, fmtDateTime, fmtNum, segOfScore } from '../format.js'
 
 export default function Dashboard() {
   const { campaigns, defaultId } = useCampaigns()
@@ -163,7 +163,7 @@ export default function Dashboard() {
                     <div className="row" key={r.id}>
                       <span>
                         <span className={'score-badge ' + r.segment}>{r.score}</span>{' '}
-                        <Link to={`/reponses?open=${r.id}`}>{contactName(r)}</Link>
+                        <Link to={`/reponses?open=${r.id}`}>{dealName(r)}</Link>
                         {r.company && <span className="muted"> · {r.company}</span>}
                         {r.project && <span className="muted"> · {r.project}</span>}
                       </span>

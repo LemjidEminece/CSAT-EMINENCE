@@ -17,8 +17,9 @@ async function call(path, options = {}) {
 
 export const getConfig = () => call('/survey/config')
 
-export const getStatus = ({ id, sig, campaign, ref }) => {
+export const getStatus = ({ id, contact, sig, campaign, ref }) => {
   const q = new URLSearchParams({ id })
+  if (contact) q.set('contact', contact)
   if (sig) q.set('sig', sig)
   if (campaign) q.set('c', campaign)
   if (ref) q.set('ref', ref)

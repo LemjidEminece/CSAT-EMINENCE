@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS csat_responses (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id           TEXT NOT NULL UNIQUE,
   campaign_id         INTEGER NOT NULL REFERENCES csat_campaigns(id),
-  hubspot_contact_id  TEXT NOT NULL,
+  hubspot_deal_id     TEXT NOT NULL DEFAULT '',
+  hubspot_contact_id  TEXT NOT NULL DEFAULT '',
   delivery_ref        TEXT NOT NULL DEFAULT '',
   language            TEXT NOT NULL,
   score               INTEGER NOT NULL,
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS csat_responses (
   comment             TEXT NOT NULL,
   testimonial_choice  TEXT NULL,
   survey_version      TEXT NOT NULL,
+  deal_name           TEXT NULL,
   contact_email       TEXT NULL,
   contact_firstname   TEXT NULL,
   contact_lastname    TEXT NULL,
@@ -48,9 +50,10 @@ CREATE TABLE IF NOT EXISTS csat_responses (
   ip_hash             TEXT NULL,
   user_agent          TEXT NULL,
   created_at          TEXT NOT NULL,
-  UNIQUE (campaign_id, hubspot_contact_id, delivery_ref)
+  UNIQUE (campaign_id, hubspot_deal_id, hubspot_contact_id, delivery_ref)
 );
 CREATE INDEX IF NOT EXISTS ix_csat_response_created ON csat_responses(created_at);
+CREATE INDEX IF NOT EXISTS ix_csat_response_deal_id ON csat_responses(hubspot_deal_id);
 
 CREATE TABLE IF NOT EXISTS csat_admins (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,

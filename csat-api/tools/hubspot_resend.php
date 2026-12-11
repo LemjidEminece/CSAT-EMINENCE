@@ -32,7 +32,7 @@ if (isset($opts['include-disabled'])) {
 $in = implode(',', array_fill(0, count($statuses), '?'));
 // Une réponse « pending » de moins de 2 minutes est peut-être encore en cours d'envoi.
 $rows = Db::all(
-    "SELECT id, hubspot_contact_id, hubspot_sync_status FROM csat_responses
+    "SELECT id, hubspot_deal_id, hubspot_sync_status FROM csat_responses
      WHERE hubspot_sync_status IN ($in) AND (hubspot_sync_status <> 'pending' OR created_at < ?)
      ORDER BY id LIMIT $limit",
     array_merge($statuses, [Db::now(-120)])
@@ -44,7 +44,7 @@ if (!$rows) {
 $ok = 0;
 $ko = 0;
 foreach ($rows as $r) {
-    $label = '#' . $r['id'] . ' (contact ' . $r['hubspot_contact_id'] . ', ' . $r['hubspot_sync_status'] . ')';
+    $label = '#' . $r['id'] . ' (deal ' . ($r['hubspot_deal_id'] ?: '—') . ', ' . $r['hubspot_sync_status'] . ')';
     if ($dry) {
         echo "À envoyer : $label\n";
         continue;

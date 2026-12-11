@@ -20,27 +20,30 @@ Même architecture que le NPS : questionnaire React, back-office React et API PH
    - la clarté de nos échanges tout au long du projet ;
    - le respect des délais convenus.
 5. **Question 2 / 2** : commentaire libre (obligatoire) et case « J'autorise Eminence Group à publier tout ou partie de mon commentaire comme témoignage client… ».
-6. **Aucune étape « Vos coordonnées »** (ni nom, ni prénom, ni email, ni entreprise). Le contact est identifié par l'ID HubSpot du lien.
+6. **Aucune étape « Vos coordonnées »** (ni nom, ni prénom, ni email, ni entreprise). La réponse est rattachée au **deal HubSpot** du lien (et au contact, s'il est précisé).
 
 Textes, libellés des critères, seuils et case témoignage se modifient dans le back-office, page **Paramètres**.
 
 ## 2. Lien à mettre dans l'email HubSpot
 
+Les réponses sont regroupées sur le **deal** du projet. L'email part d'un **workflow basé sur les deals** (il est envoyé aux contacts associés au deal) :
+
 ```
-https://eminence-group.ch/csat-eminence/?id={{ contact.hs_object_id }}&ref=…&project=…
+https://eminence-group.ch/csat-eminence-2026/?id={{ deal.hs_object_id }}&contact={{ contact.hs_object_id }}&project={{ deal.dealname }}
 ```
 
 | Paramètre | Obligatoire | Rôle |
 | --- | --- | --- |
-| `id` | oui | ID du contact HubSpot : la réponse est rattachée à sa fiche |
-| `ref` | conseillé | Référence unique du projet (ID de transaction, de ticket…). Un contact répond **une fois par référence**. Sans `ref` : une fois par campagne |
-| `project` | conseillé | Pré-remplit le nom du projet (sinon le client doit le saisir) |
+| `id` | oui | ID du **deal** HubSpot : toutes les réponses du projet y sont regroupées |
+| `contact` | conseillé | ID du contact destinataire. Chaque contact du deal répond **une fois** ; il doit être associé au deal. Sans `contact` : **une seule réponse par deal** |
+| `project` | conseillé | Pré-remplit le nom du projet, ici le nom du deal (modifiable par le client ; sinon il doit le saisir) |
+| `ref` | non | Référence de livraison, pour interroger plusieurs fois le même deal pendant une campagne (une réponse par référence) |
 | `lang` | non | `fr` ou `en` pour imposer la langue |
 | `c` | non | Code de campagne. Par défaut, c'est la campagne active |
 
 ## 3. HubSpot
 
-Propriétés contact écrites à chaque réponse : elles portent toujours la **dernière** réponse du contact. L'historique complet va dans une **note** sur la timeline.
+Propriétés du **deal** écrites à chaque réponse : elles portent la **dernière** réponse reçue pour le deal, plus le nombre de réponses et la note moyenne du deal. Chaque réponse ajoute aussi une **note** sur la timeline du deal (et sur celle du contact, s'il est dans le lien).
 
 | Propriété | Contenu |
 | --- | --- |
@@ -54,15 +57,19 @@ Propriétés contact écrites à chaque réponse : elles portent toujours la **d
 | `csat_deadlines` | Critère « respect des délais » |
 | `csat_comment` | Commentaire libre |
 | `csat_testimonial_consent` | Autorisation de publier le commentaire (accepted / not_accepted) |
-| `csat_submitted_at`, `csat_campaign`, `csat_response_id` | Date, campagne, ID de la réponse |
+| `csat_submitted_at`, `csat_campaign`, `csat_response_id` | Date, campagne, ID de la dernière réponse |
+| `csat_responses_count` | Nombre de réponses reçues pour le deal |
+| `csat_score_average` | Moyenne des notes globales du deal |
 
 Aucune propriété de type « Nom / Prénom / Email saisi ».
 
 Mise en route :
 
-1. Dans `config.php`, mettre `hubspot.enabled = true` et le jeton de la Private App (le même que pour le NPS convient).
-2. Lancer `php tools/hubspot_setup.php`. Le script crée le groupe « CSAT Eminence » et les propriétés ci-dessus.
-3. Sans SSH, créer les propriétés à la main dans HubSpot avec ces noms internes (critères : type nombre).
+1. Dans `config.php`, mettre `hubspot.enabled = true` et le jeton de la Private App. Scopes nécessaires : `crm.objects.deals.read`, `crm.objects.deals.write`, `crm.schemas.deals.read`, `crm.schemas.deals.write`, `crm.objects.contacts.read`, `crm.objects.companies.read`.
+2. Lancer `php tools/hubspot_setup.php`. Le script crée, **sur l'objet Deal**, le groupe « CSAT Eminence » et les propriétés ci-dessus.
+3. Sans SSH, créer les propriétés de deal à la main dans HubSpot avec ces noms internes (critères, nombre de réponses et moyenne : type nombre).
+
+Passage d'une installation « par contact » à « par deal » : lancer `php tools/migrate.php` (ou `sql/migration-v3.mysql.sql` dans phpMyAdmin). Les réponses déjà reçues restent visibles dans le back-office, mais sans deal elles ne peuvent plus être synchronisées.
 
 Si une propriété manque dans HubSpot, le reste de la réponse est quand même écrit, et l'erreur est notée dans le back-office. `php tools/hubspot_resend.php` renvoie les réponses en erreur.
 

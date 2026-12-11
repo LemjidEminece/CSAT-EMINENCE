@@ -2,11 +2,11 @@
 declare(strict_types=1);
 
 /**
- * Option de sécurité « liens signés » : écrit dans chaque contact HubSpot la signature de son lien
- * (propriété hubspot.signature_property). L'email HubSpot ajoute alors &sig={{ contact.csat_link_signature }}.
+ * Option de sécurité « liens signés » : écrit dans chaque deal HubSpot la signature de son lien
+ * (propriété hubspot.signature_property). L'email HubSpot ajoute alors &sig={{ deal.csat_link_signature }}.
  *
- *   php tools/hubspot_sign_contacts.php            → tous les contacts
- *   php tools/hubspot_sign_contacts.php --dry-run  → compte sans rien écrire
+ *   php tools/hubspot_sign_deals.php            → tous les deals
+ *   php tools/hubspot_sign_deals.php --dry-run  → compte sans rien écrire
  *
  * Changer app_secret invalide toutes les signatures : relancer alors ce script.
  */
@@ -23,7 +23,7 @@ $dry = in_array('--dry-run', $argv, true);
 $after = null;
 $count = 0;
 do {
-    [$s, $d] = HubSpot::request('GET', '/crm/v3/objects/contacts?limit=100&properties=' . rawurlencode($prop) . ($after ? '&after=' . rawurlencode($after) : ''));
+    [$s, $d] = HubSpot::request('GET', '/crm/v3/objects/deals?limit=100&properties=' . rawurlencode($prop) . ($after ? '&after=' . rawurlencode($after) : ''));
     if ($s >= 300) {
         exit("Erreur HubSpot HTTP $s : " . ($d['message'] ?? '') . "\n");
     }
@@ -35,7 +35,7 @@ do {
         }
     }
     if ($inputs && !$dry) {
-        [$s, $d2] = HubSpot::request('POST', '/crm/v3/objects/contacts/batch/update', ['inputs' => $inputs]);
+        [$s, $d2] = HubSpot::request('POST', '/crm/v3/objects/deals/batch/update', ['inputs' => $inputs]);
         if ($s >= 300) {
             exit("Erreur HubSpot HTTP $s : " . ($d2['message'] ?? '') . "\n");
         }
@@ -43,4 +43,4 @@ do {
     $count += count($inputs);
     $after = $d['paging']['next']['after'] ?? null;
 } while ($after);
-echo ($dry ? 'À signer : ' : 'Contacts signés : ') . $count . "\n";
+echo ($dry ? 'À signer : ' : 'Deals signés : ') . $count . "\n";

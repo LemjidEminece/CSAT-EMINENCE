@@ -35,9 +35,12 @@ export const fmtDate = (iso) => (iso ? df.format(new Date(iso)) : '—')
 export const fmtNum = (n, digits = 0) =>
   n === null || n === undefined ? '—' : Number(n).toLocaleString('fr-CH', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
-// Nom affiché : fiche HubSpot (remplie à la synchronisation), sinon l'ID du contact.
+// Répondant : nom du contact HubSpot (si le lien contient &contact=…), sinon son email ou son ID ; null sans contact.
 export const contactName = (r) =>
-  [r.contactFirstname, r.contactLastname].filter(Boolean).join(' ') || r.contactEmail || 'Contact ' + r.contactId
+  [r.contactFirstname, r.contactLastname].filter(Boolean).join(' ') || r.contactEmail || (r.contactId ? 'Contact ' + r.contactId : null)
+
+// Deal HubSpot qui regroupe les réponses (nom rempli à la synchronisation).
+export const dealName = (r) => r.dealName || (r.dealId ? 'Deal ' + r.dealId : 'Sans deal')
 
 const range = (a, b) => (a === b ? `${a}` : `${a}–${b}`)
 

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Crée dans HubSpot le groupe « CSAT Eminence » et les propriétés contact utilisées par l'API.
+ * Crée dans HubSpot le groupe « CSAT Eminence » et les propriétés du deal utilisées par l'API.
  *   php tools/hubspot_setup.php
  */
 if (PHP_SAPI !== 'cli') {

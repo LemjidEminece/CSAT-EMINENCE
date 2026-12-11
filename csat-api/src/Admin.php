@@ -59,7 +59,7 @@ final class Admin
         if (!empty($q['q'])) {
             // « ! » comme caractère d'échappement : identique sous MySQL et SQLite.
             $term = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_substr(trim((string)$q['q']), 0, 100)) . '%';
-            $cols = ['r.hubspot_contact_id', 'r.delivery_ref', 'r.contact_email', 'r.contact_firstname', 'r.contact_lastname', 'r.company_name',
+            $cols = ['r.hubspot_deal_id', 'r.deal_name', 'r.hubspot_contact_id', 'r.delivery_ref', 'r.contact_email', 'r.contact_firstname', 'r.contact_lastname', 'r.company_name',
                      'r.project', 'r.comment'];
             $where[] = '(' . implode(' OR ', array_map(fn($c, $i) => "$c LIKE :q$i ESCAPE '!'", $cols, array_keys($cols))) . ')';
             foreach ($cols as $i => $_) {
@@ -106,14 +106,15 @@ final class Admin
     /** Forme une réponse pour le back-office (jamais l'empreinte IP). */
     public static function present(array $r): array
     {
-        $portal = Config::get('hubspot.portal_id');
         return [
             'id'                => (int)$r['id'],
             'publicId'          => $r['public_id'],
             'campaignId'        => (int)$r['campaign_id'],
             'campaignCode'      => $r['campaign_code'] ?? null,
             'campaignName'      => $r['campaign_name'] ?? null,
-            'contactId'         => $r['hubspot_contact_id'],
+            'dealId'            => ($r['hubspot_deal_id'] ?? '') !== '' ? $r['hubspot_deal_id'] : null,
+            'dealName'          => $r['deal_name'] ?? null,
+            'contactId'         => $r['hubspot_contact_id'] !== '' ? $r['hubspot_contact_id'] : null,
             'deliveryRef'       => $r['delivery_ref'] !== '' ? $r['delivery_ref'] : null,
             'contactEmail'      => $r['contact_email'],
             'contactFirstname'  => $r['contact_firstname'],
@@ -135,9 +136,20 @@ final class Admin
             'syncStatus'        => $r['hubspot_sync_status'],
             'syncError'         => $r['hubspot_sync_error'],
             'syncedAt'          => self::iso($r['hubspot_synced_at']),
-            'hubspotUrl'        => $portal ? sprintf('https://%s/contacts/%s/record/0-1/%s', Config::get('hubspot.app_host', 'app-eu1.hubspot.com'), rawurlencode((string)$portal), rawurlencode($r['hubspot_contact_id'])) : null,
+            // Fiche du deal (0-3) ; fiche du contact (0-1) s'il est dans le lien.
+            'hubspotUrl'        => self::recordUrl('0-3', (string)($r['hubspot_deal_id'] ?? '')),
+            'contactUrl'        => self::recordUrl('0-1', (string)$r['hubspot_contact_id']),
             'createdAt'         => self::iso($r['created_at']),
         ];
+    }
+
+    private static function recordUrl(string $objectType, string $id): ?string
+    {
+        $portal = (string) Config::get('hubspot.portal_id');
+        if ($portal === '' || $id === '') {
+            return null;
+        }
+        return sprintf('https://%s/contacts/%s/record/%s/%s', Config::get('hubspot.app_host', 'app-eu1.hubspot.com'), rawurlencode($portal), $objectType, rawurlencode($id));
     }
 
     private static function iso(?string $utc): ?string
@@ -266,7 +278,9 @@ final class Admin
                 'Campagne'             => $x['campaignCode'],
                 'Réf. projet'          => $x['deliveryRef'],
                 'Projet'               => $x['project'],
-                // Fiche contact HubSpot : remplies à la synchronisation (vides tant que HubSpot n'est pas connecté).
+                // Deal et contact HubSpot : noms remplis à la synchronisation (vides tant que HubSpot n'est pas connecté).
+                'ID deal HubSpot'      => $x['dealId'],
+                'Deal (HubSpot)'       => $x['dealName'],
                 'ID contact HubSpot'   => $x['contactId'],
                 'Nom (HubSpot)'        => $x['contactLastname'],
                 'Prénom (HubSpot)'     => $x['contactFirstname'],
@@ -284,7 +298,7 @@ final class Admin
             $line['Autorisation témoignage'] = $x['testimonialLabel'];
             $line['Version questionnaire'] = $x['surveyVersion'];
             $line['Statut HubSpot'] = self::SYNC_LABELS[$x['syncStatus']] ?? $x['syncStatus'];
-            $line['Fiche HubSpot'] = $x['hubspotUrl'];
+            $line['Fiche deal HubSpot'] = $x['hubspotUrl'];
             $out[] = $line;
         }
         return $out;

@@ -8,11 +8,13 @@ import { CriteriaStep, CommentStep } from './components/Steps.jsx'
 import StatusScreen from './components/StatusScreen.jsx'
 
 // Lien envoyé par HubSpot :
-//   ?id={{ contact.hs_object_id }}[&ref=RÉF-PROJET][&project=Nom du projet][&c=CAMPAGNE][&lang=en][&sig=…]
-// ref : une réponse par contact et par référence. project pré-remplit le nom du projet (modifiable).
+//   ?id={{ deal.hs_object_id }}[&contact={{ contact.hs_object_id }}][&project={{ deal.dealname }}][&ref=…][&c=CAMPAGNE][&lang=en][&sig=…]
+// id : le deal qui regroupe les réponses. contact (facultatif) : chaque contact du deal peut répondre une fois ;
+// sans contact, une seule réponse par deal. project pré-remplit le nom du projet (modifiable).
 const params = new URLSearchParams(window.location.search)
 const LINK = {
   id: (params.get('id') || '').trim(),
+  contact: (params.get('contact') || '').trim(),
   sig: params.get('sig') || '',
   ref: (params.get('ref') || '').trim(),
   lang: params.get('lang') || '',
@@ -71,7 +73,7 @@ export default function App() {
       if (!LINK.id) {
         if (LINK.preview && cfg.allow_preview) isPreview = true
         else next = 'invalid'
-      } else if (!/^[0-9]{1,20}$/.test(LINK.id) || !/^[A-Za-z0-9_.:-]{0,64}$/.test(LINK.ref)) {
+      } else if (!/^[0-9]{1,20}$/.test(LINK.id) || !/^[0-9]{0,20}$/.test(LINK.contact) || !/^[A-Za-z0-9_.:-]{0,64}$/.test(LINK.ref)) {
         next = 'invalid'
       } else {
         try {
@@ -169,7 +171,8 @@ export default function App() {
       }
       const r = await submitResponse({
         captchaToken: token,
-        contactId: LINK.id,
+        dealId: LINK.id,
+        contactId: LINK.contact || undefined,
         sig: LINK.sig || undefined,
         campaign: LINK.campaign || undefined,
         ref: LINK.ref || undefined,

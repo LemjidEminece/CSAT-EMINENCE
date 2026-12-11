@@ -24,8 +24,11 @@ CREATE TABLE IF NOT EXISTS csat_responses (
   id                  INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   public_id           CHAR(32)     NOT NULL,
   campaign_id         INT UNSIGNED NOT NULL,
-  hubspot_contact_id  VARCHAR(32)  NOT NULL,
-  -- Référence du projet / de la livraison passée dans le lien (&ref=…) : une réponse par contact, campagne et référence.
+  -- Deal HubSpot du lien (?id=…) : toutes les réponses d'un projet sont regroupées sur ce deal.
+  hubspot_deal_id     VARCHAR(32)  NOT NULL DEFAULT '',
+  -- Contact HubSpot facultatif (&contact=…) : permet à plusieurs contacts du même deal de répondre. '' si absent.
+  hubspot_contact_id  VARCHAR(32)  NOT NULL DEFAULT '',
+  -- Référence du projet / de la livraison passée dans le lien (&ref=…).
   delivery_ref        VARCHAR(64)  NOT NULL DEFAULT '',
   language            VARCHAR(5)   NOT NULL,
   score               TINYINT UNSIGNED NOT NULL,
@@ -41,6 +44,7 @@ CREATE TABLE IF NOT EXISTS csat_responses (
   -- Case témoignage : accepted | not_accepted (NULL si la case est désactivée).
   testimonial_choice  VARCHAR(20)  NULL,
   survey_version      VARCHAR(40)  NOT NULL,
+  deal_name           VARCHAR(190) NULL,
   contact_email       VARCHAR(190) NULL,
   contact_firstname   VARCHAR(120) NULL,
   contact_lastname    VARCHAR(120) NULL,
@@ -54,7 +58,9 @@ CREATE TABLE IF NOT EXISTS csat_responses (
   user_agent          VARCHAR(255) NULL,
   created_at          DATETIME     NOT NULL,
   UNIQUE KEY uq_csat_response_public (public_id),
-  UNIQUE KEY uq_csat_response_contact (campaign_id, hubspot_contact_id, delivery_ref),
+  -- Une réponse par deal (et par contact s'il est dans le lien), campagne et référence.
+  UNIQUE KEY uq_csat_response_deal (campaign_id, hubspot_deal_id, hubspot_contact_id, delivery_ref),
+  KEY ix_csat_response_deal_id (hubspot_deal_id),
   KEY ix_csat_response_created (created_at),
   KEY ix_csat_response_segment (segment),
   CONSTRAINT fk_csat_response_campaign FOREIGN KEY (campaign_id) REFERENCES csat_campaigns(id)

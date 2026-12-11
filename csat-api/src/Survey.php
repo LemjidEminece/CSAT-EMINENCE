@@ -45,9 +45,17 @@ final class Survey
         return [['question' => (string)($r['comment_question'] ?? ''), 'answer' => (string)($r['comment'] ?? '')]];
     }
 
-    public static function signature(string $contactId): string
+    /** Signature du lien : calculée sur l'ID du deal (propriété deal hubspot.signature_property). */
+    public static function signature(string $dealId): string
     {
-        return substr(hash_hmac('sha256', 'csat|' . $contactId, (string) Config::get('app_secret')), 0, 24);
+        return substr(hash_hmac('sha256', 'csat|' . $dealId, (string) Config::get('app_secret')), 0, 24);
+    }
+
+    /** ID du contact facultatif passé dans le lien (&contact=…) : '' si absent, null si invalide. */
+    public static function contactParam($v): ?string
+    {
+        $v = trim(is_string($v) ? $v : '');
+        return preg_match('/^[0-9]{0,20}$/', $v) ? $v : null;
     }
 
     /** Référence du projet / de la livraison passée dans le lien (&ref=…) : vide si absente, null si invalide. */
@@ -92,7 +100,7 @@ final class Survey
             && (empty($campaign['ends_at']) || $campaign['ends_at'] >= $now);
     }
 
-    /** Vérifie le format de l'ID HubSpot et la signature éventuelle. */
+    /** Vérifie le format de l'ID du deal HubSpot et la signature éventuelle. */
     private static function checkLink(string $id, ?string $sig): void
     {
         if (!preg_match('/^[0-9]{1,20}$/', $id)) {
@@ -115,7 +123,8 @@ final class Survey
             return ['state' => 'invalid'];
         }
         $ref = self::deliveryRef($q['ref'] ?? '');
-        if ($ref === null) {
+        $contact = self::contactParam($q['contact'] ?? '');
+        if ($ref === null || $contact === null) {
             return ['state' => 'invalid'];
         }
         $campaign = self::activeCampaign($q['c'] ?? null);
@@ -123,8 +132,8 @@ final class Survey
             return ['state' => 'closed'];
         }
         $done = Db::one(
-            'SELECT id FROM csat_responses WHERE campaign_id = ? AND hubspot_contact_id = ? AND delivery_ref = ?',
-            [$campaign['id'], (string)$q['id'], $ref]
+            'SELECT id FROM csat_responses WHERE campaign_id = ? AND hubspot_deal_id = ? AND hubspot_contact_id = ? AND delivery_ref = ?',
+            [$campaign['id'], (string)$q['id'], $contact, $ref]
         );
         return ['state' => $done ? 'answered' : 'open'];
     }
@@ -133,11 +142,12 @@ final class Survey
     {
         RateLimit::hit('submit:' . Http::ipHash(), (int) Config::get('survey.rate_limit_per_hour', 30), 3600);
 
-        $id = (string)($b['contactId'] ?? '');
+        $id = (string)($b['dealId'] ?? '');
         self::checkLink($id, $b['sig'] ?? null);
         Captcha::verifySubmission($b['captchaToken'] ?? null);
         $ref = self::deliveryRef($b['ref'] ?? '');
-        if ($ref === null) {
+        $contact = self::contactParam($b['contactId'] ?? '');
+        if ($ref === null || $contact === null) {
             throw new HttpError(400, 'invalid_link');
         }
 
@@ -189,9 +199,13 @@ final class Survey
             $testimonial = !empty($b['testimonialChecked']) ? 'accepted' : 'not_accepted';
         }
 
-        if (HubSpot::enabled() && Config::get('survey.verify_contact_in_hubspot')) {
+        // Le deal doit exister dans HubSpot ; le contact éventuel doit être associé à ce deal.
+        // (Ancien nom de l'option, verify_contact_in_hubspot, encore accepté.)
+        $verify = Config::get('survey.verify_deal_in_hubspot', Config::get('survey.verify_contact_in_hubspot', true));
+        if (HubSpot::enabled() && $verify) {
             try {
-                if (HubSpot::getContact($id) === null) {
+                $deal = HubSpot::getDeal($id);
+                if ($deal === null || ($contact !== '' && !in_array($contact, $deal['contacts'], true))) {
                     throw new HttpError(403, 'invalid_link');
                 }
             } catch (RuntimeException $e) {
@@ -207,7 +221,8 @@ final class Survey
             $responseId = Db::insert('csat_responses', [
                 'public_id'           => $publicId,
                 'campaign_id'         => (int)$campaign['id'],
-                'hubspot_contact_id'  => $id,
+                'hubspot_deal_id'     => $id,
+                'hubspot_contact_id'  => $contact,
                 'delivery_ref'        => $ref,
                 'language'            => $lang,
                 'score'               => $score,

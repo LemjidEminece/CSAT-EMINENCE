@@ -54,7 +54,7 @@ export default function Campaigns() {
       <div className="page-head">
         <div>
           <h1>Campagnes</h1>
-          <p>Une seule campagne est active : c’est elle qui reçoit les réponses. Un contact ne peut répondre qu’une fois par campagne.</p>
+          <p>Une seule campagne est active : c’est elle qui reçoit les réponses. Un deal ne reçoit qu’une réponse par campagne (une par contact si le lien contient <code>&amp;contact=</code>).</p>
         </div>
         {isAdmin && !form && <button type="button" className="btn" onClick={() => edit(null)}>Nouvelle campagne</button>}
       </div>

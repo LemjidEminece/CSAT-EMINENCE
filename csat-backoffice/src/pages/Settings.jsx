@@ -98,9 +98,9 @@ export default function SettingsPage() {
   }
 
   const base = (session.publicUrl || '').replace(/\/?$/, '/')
-  const sig = session.requireSignature ? '&sig={{ contact.csat_link_signature }}' : ''
-  // Référence et nom du projet : à remplacer par les jetons HubSpot du projet (transaction, ticket…).
-  const emailLink = `${base}?id={{ contact.hs_object_id }}&ref=REF-PROJET&project=NOM-DU-PROJET${sig}`
+  const sig = session.requireSignature ? '&sig={{ deal.csat_link_signature }}' : ''
+  // Email envoyé par un workflow basé sur les deals : jetons du deal et du contact destinataire.
+  const emailLink = `${base}?id={{ deal.hs_object_id }}&contact={{ contact.hs_object_id }}&project={{ deal.dealname }}${sig}`
 
   return (
     <>
@@ -119,16 +119,19 @@ export default function SettingsPage() {
       <section className="card">
         <div className="card-head"><h2>Lien à insérer dans l’email HubSpot</h2></div>
         <p className="muted">
-          HubSpot remplace <code>{'{{ contact.hs_object_id }}'}</code> par l’ID du contact : c’est ainsi que chaque réponse est rattachée à sa fiche client.
-          {session.requireSignature && ' Les liens signés sont activés : la propriété csat_link_signature doit être remplie (tools/hubspot_sign_contacts.php).'}
+          HubSpot remplace <code>{'{{ deal.hs_object_id }}'}</code> par l’ID du deal : toutes les réponses du projet sont regroupées sur ce deal
+          (propriétés CSAT, nombre de réponses, note moyenne et une note par réponse sur sa timeline). L’email doit partir d’un workflow basé sur les deals.
+          {session.requireSignature && ' Les liens signés sont activés : la propriété de deal csat_link_signature doit être remplie (tools/hubspot_sign_deals.php).'}
         </p>
         <div className="field">
           <span>Lien type</span>
           <div className="code">{emailLink}</div>
         </div>
         <ul className="small muted">
-          <li><code>ref</code> : référence unique du projet (ID de transaction, de ticket…). Un contact peut répondre une fois par référence ; sans <code>ref</code>, une seule fois par campagne.</li>
-          <li><code>project</code> : pré-remplit le nom du projet (modifiable par le client ; obligatoire pour envoyer l’avis).</li>
+          <li><code>id</code> (obligatoire) : ID du deal HubSpot.</li>
+          <li><code>contact</code> (facultatif) : ID du contact qui reçoit l’email. Chaque contact du deal peut alors répondre une fois ; sans <code>contact</code>, le deal ne reçoit qu’une seule réponse par campagne. Le contact doit être associé au deal.</li>
+          <li><code>project</code> : pré-remplit le nom du projet, ici le nom du deal (modifiable par le client ; obligatoire pour envoyer l’avis).</li>
+          <li><code>ref</code> (facultatif) : référence de livraison, pour interroger plusieurs fois le même deal pendant une campagne (une réponse par référence).</li>
           <li>Langue : celle du navigateur du client (français ou anglais), sinon la langue par défaut. Ajouter <code>&amp;lang=fr</code> ou <code>&amp;lang=en</code> pour l’imposer.</li>
         </ul>
         <p className="small muted">
